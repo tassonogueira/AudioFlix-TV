@@ -16,7 +16,7 @@ function esc(s) {
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function send(req, res, title, body) {
+function send(req, res, title, body, cookie) {
   const html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<title>' + esc(title) + '</title><style>'
@@ -33,18 +33,22 @@ function send(req, res, title, body) {
     + 'a{color:#7dd3fc}img.capa{width:72px;height:72px;float:left;margin-right:16px;border-radius:8px}'
     + 'img.grande{width:220px;height:220px;border-radius:12px;float:left;margin:0 22px 14px 0}'
     + '.ctl button{margin:0 8px 10px 0}'
+    + '#sug{margin:12px 0 4px}.sughead{font-size:18px;color:#a7a7b3;margin:10px 0 8px}'
+    + 'a.item.sugitem{padding:12px 16px;font-size:22px;margin:0 0 8px}'
     + '</style></head><body><div class="w">'
     + '<h1>Audio<span>Flix</span> TV</h1>' + body
     + '<p class="diag" id="diag">Servidor respondeu e montou esta página.</p>'
     + '</div><script>'
+    + 'var initSug="";'
     + 'var d=document.getElementById("diag"),m="";'
     + 'try{m=document.createElement("audio").canPlayType("audio/mpeg")||"nao"}catch(e){m="erro"}'
     + 'd.innerHTML="Diagnostico: pagina do servidor OK, JavaScript antigo rodou, MP3: "+m+"<br>Navegador: "+navigator.userAgent;'
     + 'document.onkeydown=function(e){e=e||window.event;var c=e.keyCode||e.which;'
     + 'var n=document.querySelectorAll("a.item,input,button"),i=-1,j;'
     + 'for(j=0;j<n.length;j++)if(n[j]===document.activeElement)i=j;'
-    + 'if(c===27){var sg=document.getElementById("sug");if(sg)sg.innerHTML="";var qq=document.getElementById("q");if(qq)qq.focus();return false}'
+    + 'if(c===27){var sg=document.getElementById("sug");if(sg)sg.innerHTML=initSug;var qq=document.getElementById("q");if(qq)qq.focus();return false}'
     + 'if(c===40&&document.activeElement&&document.activeElement.id==="q"){var fa=document.querySelector("#sug a.item");if(fa){fa.focus();return false}}'
+    + 'if(c===38&&document.activeElement&&document.activeElement===document.querySelector("#sug a.item")){var q2=document.getElementById("q");if(q2){q2.focus();return false}}'
     + 'if((c===40||c===39)&&i<n.length-1){n[i+1].focus();return false}'
     + 'if((c===38||c===37)&&i>0){n[i-1].focus();return false}'
     + 'if(c===13&&document.activeElement&&document.activeElement.tagName==="A"){location.href=document.activeElement.href;return false}'
@@ -60,22 +64,37 @@ function send(req, res, title, body) {
     + 'au.addEventListener("timeupdate",function(){var dd=dur||au.duration;'
     + 'if(bar&&dd&&isFinite(dd))bar.style.width=Math.min(100,au.currentTime/dd*100)+"%";'
     + 'if(tm)tm.innerHTML=fmt(au.currentTime)+(dd&&isFinite(dd)?" / "+fmt(dd):"")})}'
-    + 'var qin=document.getElementById("q"),sug=document.getElementById("sug"),st=null,lastQ="";'
-    + 'function escT(x){return String(x||"").replace(/&/g,"&amp;").replace(/</g,"&lt;")}'
-    + 'function doSug(){var v=qin.value.replace(/^\\s+|\\s+$/g,"");'
-    + 'if(v.length<2||v===lastQ){if(v.length<2)sug.innerHTML="";return}lastQ=v;'
-    + 'var x=new XMLHttpRequest();x.open("GET","/api/suggest?q="+encodeURIComponent(v),true);'
-    + 'x.onreadystatechange=function(){if(x.readyState!==4)return;'
-    + 'if(qin.value.replace(/^\\s+|\\s+$/g,"")!==v)return;'
+    + 'var qin=document.getElementById("q"),sug=document.getElementById("sug"),st=null,seq=0;'
+    + 'function trimT(x){return String(x||"").replace(/^\\s+|\\s+$/g,"")}'
+    + 'var lastQ=qin?trimT(qin.value):"",lastSeen=lastQ;'
+    + 'if(sug)initSug=sug.innerHTML;'
+    + 'function escT(x){return String(x||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")}'
+    + 'function doSug(){var v=trimT(qin.value);'
+    + 'if(v.length<2){lastQ=v;if(v.length===0&&sug)sug.innerHTML=initSug;return}'
+    + 'if(v===lastQ)return;lastQ=v;var my=++seq;'
+    + 'sug.innerHTML="<p class=\\"sughead\\">Buscando sugestões...</p>";'
+    + 'var x=new XMLHttpRequest();x.open("GET","/api/suggest?q="+encodeURIComponent(v)+"&t="+(new Date().getTime()),true);'
+    + 'x.onreadystatechange=function(){if(x.readyState!==4||my!==seq)return;'
+    + 'if(trimT(qin.value)!==v)return;'
     + 'try{var arr=JSON.parse(x.responseText),h="",i;'
-    + 'for(i=0;i<arr.length;i++)h+="<a class=\\"item\\" href=\\""+arr[i].href+"\\">"+escT(arr[i].label)+"<small>"+escT(arr[i].sub)+"</small></a>";'
-    + 'sug.innerHTML=h}catch(e){sug.innerHTML=""}};x.send()}'
-    + 'if(qin&&sug){qin.onkeyup=function(e){e=e||window.event;var c=e.keyCode||e.which;'
-    + 'if(c===40||c===38||c===13||c===27)return;clearTimeout(st);st=setTimeout(doSug,450)}}'
+    + 'if(!arr.length){sug.innerHTML="<p class=\\"sughead\\">Nenhuma sugestão pra \\""+escT(v)+"\\". Aperta Buscar.</p>";return}'
+    + 'h="<p class=\\"sughead\\">Sugestões — seta pra baixo e OK toca</p>";'
+    + 'for(i=0;i<arr.length;i++)h+="<a class=\\"item sugitem\\" href=\\""+escT(arr[i].href)+"\\">"+escT(arr[i].label)+"<small>"+escT(arr[i].sub)+"</small></a>";'
+    + 'sug.innerHTML=h}catch(e){sug.innerHTML="<p class=\\"sughead\\">Sugestões indisponíveis agora. Aperta Buscar.</p>"}};'
+    + 'try{x.send()}catch(e){sug.innerHTML=""}}'
+    + 'function queueSug(){clearTimeout(st);st=setTimeout(doSug,350)}'
+    + 'if(qin&&sug){'
+    + 'qin.onkeyup=function(e){e=e||window.event;var c=e.keyCode||e.which;'
+    + 'if(c===40||c===38||c===13||c===27)return;queueSug()};'
+    + 'qin.oninput=function(){queueSug()};'
+    + 'qin.onchange=function(){queueSug()};'
+    + 'qin.onfocus=function(){if(trimT(qin.value).length<2)sug.innerHTML=initSug;else queueSug()};'
+    + 'setInterval(function(){var v=trimT(qin.value);if(v!==lastSeen){lastSeen=v;queueSug()}},500)}'
     + 'var f=document.getElementById("audio")||document.querySelector("a.item")||document.getElementById("q");if(f)f.focus();'
     + '</script></body></html>';
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
+  if (cookie) res.setHeader('Set-Cookie', cookie);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (String(req.headers['accept-encoding'] || '').indexOf('gzip') >= 0) {
     const gz = zlib.gzipSync(html);
@@ -87,11 +106,48 @@ function send(req, res, title, body) {
   return res.end(html);
 }
 
-function form(q) {
+// Histórico de buscas/recentes em cookie: funciona mesmo se a TV antiga
+// não tiver localStorage. Renderizado pelo servidor, aparece sem JS.
+const POPULAR = ['Jorge & Mateus', 'Gusttavo Lima', 'Marília Mendonça', 'Legião Urbana', 'Evidências'];
+
+function parseHist(req) {
+  try {
+    const m = /(?:^|;\s*)afhist=([^;]*)/.exec(req.headers.cookie || '');
+    if (!m) return [];
+    const arr = JSON.parse(decodeURIComponent(m[1]));
+    return Array.isArray(arr)
+      ? arr.filter((x) => typeof x === 'string' && x.trim()).slice(0, 8) : [];
+  } catch (e) { return []; }
+}
+
+function histHeader(req, term) {
+  const t = String(term || '').trim().slice(0, 80);
+  if (t.length < 2) return null;
+  const list = [t].concat(parseHist(req)
+    .filter((x) => x.toLowerCase() !== t.toLowerCase())).slice(0, 8);
+  return 'afhist=' + encodeURIComponent(JSON.stringify(list))
+    + '; Path=/; Max-Age=15552000; SameSite=Lax';
+}
+
+function sugInitial(req) {
+  const hist = parseHist(req);
+  const terms = hist.length ? hist : POPULAR;
+  let h = '<p class="sughead">'
+    + (hist.length ? 'Recentes — seta pra baixo e OK' : 'Sugestões — ou digita pra buscar')
+    + '</p>';
+  for (const t of terms) {
+    h += '<a class="item sugitem" href="/?q=' + encodeURIComponent(t) + '">'
+      + esc(t) + '<small>' + (hist.length ? 'recente' : 'sugestão') + '</small></a>';
+  }
+  return h;
+}
+
+function form(q, req) {
   return '<p>Versão leve pra TV antiga: buscar e tocar. Setas escolhem, OK toca.</p>'
     + '<form method="get" action="/">'
     + '<input id="q" name="q" type="text" autocomplete="off" value="' + esc(q) + '" placeholder="Buscar música ou artista"> '
-    + '<button type="submit">Buscar</button></form><div id="sug"></div>';
+    + '<button type="submit">Buscar</button></form>'
+    + '<div id="sug">' + (q ? '' : sugInitial(req)) + '</div>';
 }
 
 function playHref(s, q) {
@@ -176,10 +232,22 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache');
     if (q.length < 2) return res.end('[]');
-    const items = dedupe(await itunes(q, 15), 6);
-    return res.end(JSON.stringify(items.map((s) => ({
-      label: s.trackName, sub: s.artistName || '', href: playHref(s, q),
-    }))));
+    const raw = await itunes(q, 20);
+    const out = [];
+    const seenArtist = {};
+    for (const s of raw) {
+      const a = String(s.artistName || '');
+      if (a && a.toLowerCase().indexOf(q.toLowerCase()) >= 0
+        && !seenArtist[a.toLowerCase()]) {
+        seenArtist[a.toLowerCase()] = 1;
+        out.push({ label: a, sub: 'artista', href: '/?q=' + encodeURIComponent(a) });
+        if (out.length >= 2) break;
+      }
+    }
+    for (const s of dedupe(raw, 6)) {
+      out.push({ label: s.trackName, sub: s.artistName || '', href: playHref(s, q) });
+    }
+    return res.end(JSON.stringify(out.slice(0, 7)));
   }
 
   if (p === '/api/stream.mp3') {
@@ -191,9 +259,9 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/' || p === '/tv') {
     const q = String(u.searchParams.get('q') || '').trim().slice(0, 120);
-    if (!q) return send(req, res, 'AudioFlix TV', form(''));
+    if (!q) return send(req, res, 'AudioFlix TV', form('', req));
     const items = dedupe(await itunes(q, 25), 12);
-    let body = form(q);
+    let body = form(q, req);
     if (!items.length) body += '<p>Nada encontrado para "' + esc(q) + '". Tenta de novo.</p>';
     else {
       body += '<p>' + items.length + ' resultados. OK numa música pra tocar:</p>';
@@ -204,7 +272,7 @@ const server = http.createServer(async (req, res) => {
           + '<small>' + esc(s.artistName) + (s.collectionName ? ' — ' + esc(s.collectionName) : '') + '</small></a>';
       }
     }
-    return send(req, res, 'AudioFlix TV — ' + q, body);
+    return send(req, res, 'AudioFlix TV — ' + q, body, histHeader(req, q));
   }
 
   if (p === '/play' || p === '/tv/play') {
@@ -212,7 +280,7 @@ const server = http.createServer(async (req, res) => {
     const artist = String(u.searchParams.get('artist') || '').trim().slice(0, 160);
     const q = String(u.searchParams.get('q') || '').trim().slice(0, 120);
     const mode = String(u.searchParams.get('mode') || 'stream');
-    if (!title) return send(req, res, 'AudioFlix TV', form(q) + '<p>Escolhe uma música na busca.</p>');
+    if (!title) return send(req, res, 'AudioFlix TV', form(q, req) + '<p>Escolhe uma música na busca.</p>');
     const params = '?title=' + encodeURIComponent(title) + '&artist=' + encodeURIComponent(artist);
     const src = mode === 'mp3' ? '/api/mp3' + params : '/api/stream.mp3' + params;
     const outro = mode === 'mp3'
@@ -255,8 +323,9 @@ const server = http.createServer(async (req, res) => {
       + '<p>Playlist continua sozinha. Volume é no controle da TV.</p>'
       + '<p>' + outro + '</p>'
       + '<p><a href="/?q=' + encodeURIComponent(q || artist || title) + '">Voltar pra busca</a></p>'
-      + form(q);
-    return send(req, res, 'AudioFlix TV — ' + title, body);
+      + form(q, req);
+    return send(req, res, 'AudioFlix TV — ' + title, body,
+      histHeader(req, artist ? title + ' ' + artist : title));
   }
 
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
